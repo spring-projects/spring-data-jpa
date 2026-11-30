@@ -36,7 +36,7 @@
 		<jakarta-persistence-api>3.2.0</jakarta-persistence-api>
 		<jsqlparser>5.3</jsqlparser>
 		<mysql-connector-java>26.10.0</mysql-connector-java>
-		<postgresql>42.7.14</postgresql>
+		<postgresql>42.7.15</postgresql>
 		<oracle>23.26.4.0.0</oracle>
 		<springdata.commons>4.1.4-SNAPSHOT</springdata.commons>
 
