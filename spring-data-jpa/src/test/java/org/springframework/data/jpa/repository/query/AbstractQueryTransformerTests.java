@@ -284,6 +284,17 @@ abstract class AbstractQueryTransformerTests {
 	@Nested
 	class CountQueries {
 
+		@Test // GH-1853
+		void countsGroupsWhenDerivingTheCountProjection() {
+
+			String grouped = "select u.lastname from User u group by u.lastname having count(u) > 1";
+			assertThat(createCountQueryFor(grouped)).isEqualTo("select 1L from User u group by u.lastname having count(u) > 1");
+			assertThat(createCountQueryFor(grouped, "u.id")).startsWith("select count(u.id)");
+			assertThat(createCountQueryFor("from User u group by u.lastname")).isEqualTo("select 1L from User u group by u.lastname");
+			assertThat(createCountQueryFor("select u from User u where u.age in (select a.age from User a group by a.age)"))
+					.startsWith("select count(u)");
+		}
+
 		@Test
 		void createsCountQuery() {
 

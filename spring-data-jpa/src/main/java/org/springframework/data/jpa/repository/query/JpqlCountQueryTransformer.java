@@ -73,7 +73,7 @@ class JpqlCountQueryTransformer extends JpqlQueryRenderer
 
 		QueryRendererBuilder builder = QueryRenderer.builder();
 
-		builder.appendExpression(countSelection.render());
+		builder.appendExpression(countSelection.render(ctx.groupby_clause() != null && ctx.set_fuction() == null));
 
 		if (ctx.from_clause() != null) {
 			builder.appendExpression(visit(ctx.from_clause()));
@@ -99,7 +99,8 @@ class JpqlCountQueryTransformer extends JpqlQueryRenderer
 	@Override
 	public QueryTokenStream visitSelect_clause(JpqlParser.Select_clauseContext ctx) {
 		return countSelection.render(QueryTokens.expression(ctx.SELECT()), QueryTokens.expressionOrNull(ctx.DISTINCT()),
-				ctx.select_item());
+				ctx.select_item(), ctx.getParent() instanceof JpqlParser.SelectQueryContext query
+						&& query.groupby_clause() != null && query.set_fuction() == null);
 	}
 
 	@Override

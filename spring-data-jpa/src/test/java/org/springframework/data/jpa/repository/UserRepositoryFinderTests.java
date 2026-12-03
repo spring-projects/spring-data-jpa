@@ -142,6 +142,22 @@ class UserRepositoryFinderTests {
 		assertThat(page.getTotalPages()).isEqualTo(2);
 	}
 
+	@Test // GH-1853
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	void countsGroupsWhenOnlyOneGroupMatches() {
+
+		var firstPage = PageRequest.of(0, 1);
+		assertThat(userRepository.findByLastnameGrouped(firstPage).getTotalElements()).isEqualTo(2);
+
+		carter.setLastname(dave.getLastname());
+		userRepository.save(carter);
+
+		Page<String> page = userRepository.findByLastnameGrouped(firstPage);
+		assertThat(page.getContent()).containsExactly(dave.getLastname());
+		assertThat(page.getTotalElements()).isOne();
+		assertThat(page.getTotalPages()).isOne();
+	}
+
 	@Test
 	void executesPagingMethodToListCorrectly() {
 
