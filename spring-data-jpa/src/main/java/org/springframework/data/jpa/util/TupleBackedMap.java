@@ -36,6 +36,7 @@ import org.springframework.jdbc.support.JdbcUtils;
  * implementation it might return the same value for various keys of which only one will appear in the key/entry set.
  *
  * @author Jens Schauder
+ * @author JungKyun Ryu
  * @since 4.0
  */
 public class TupleBackedMap implements Map<String, Object> {
@@ -79,8 +80,12 @@ public class TupleBackedMap implements Map<String, Object> {
 	@Override
 	public boolean containsKey(Object key) {
 
+		if (!(key instanceof String alias)) {
+			return false;
+		}
+
 		try {
-			tuple.get((String) key);
+			tuple.get(alias);
 			return true;
 		} catch (IllegalArgumentException e) {
 			return false;
