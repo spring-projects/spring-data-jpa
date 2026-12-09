@@ -70,9 +70,14 @@ class CountSelection<S extends ParseTree, C extends ParseTree, A extends ParseTr
 	 * Render the {@code SELECT COUNT(…)} clause for a query without a select clause using the count projection or the
 	 * primary alias, falling back to {@code __} if neither is available.
 	 *
-	 * @return the rendered {@code SELECT COUNT(…)} clause.
+	 * @param grouped whether the outer query groups results.
+	 * @return the rendered selection.
 	 */
-	QueryTokenStream render() {
+	QueryTokenStream render(boolean grouped) {
+
+		if (grouped && countProjection == null) {
+			return QueryTokens.expression("select 1L");
+		}
 
 		String primaryAlias = this.primaryAlias;
 		QueryRendererBuilder builder = QueryRenderer.builder();
@@ -100,9 +105,15 @@ class CountSelection<S extends ParseTree, C extends ParseTree, A extends ParseTr
 	 * @param select the {@code SELECT} token of the select clause.
 	 * @param distinct the {@code DISTINCT} token of the select clause, if any.
 	 * @param selectItems the select items of the select clause.
-	 * @return the rendered {@code SELECT COUNT(…)} clause.
+	 * @param grouped whether the outer query groups results.
+	 * @return the rendered selection.
 	 */
-	QueryTokenStream render(QueryToken select, @Nullable QueryToken distinct, List<S> selectItems) {
+	QueryTokenStream render(QueryToken select, @Nullable QueryToken distinct, List<S> selectItems, boolean grouped) {
+
+		if (grouped && distinct == null && countProjection == null) {
+			// A grouped count contributes one result per group, even if there is only one group.
+			return QueryTokens.expression("select 1L");
+		}
 
 		QueryRendererBuilder nested = QueryRenderer.builder();
 

@@ -19,6 +19,7 @@ import static org.springframework.data.jpa.repository.query.QueryTokens.*;
 
 import java.util.List;
 
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.data.jpa.repository.query.HqlParser.InstantiationArgumentContext;
@@ -49,6 +50,15 @@ class HqlCountQueryTransformer extends HqlQueryRenderer
 		// with CTE primary alias fails with hibernate (WITH entities AS (…) SELECT count(c) FROM entities c)
 		boolean primaryAliasCountable = !queryInformation.hasCte() && !queryInformation.hasFromFunction();
 		this.countSelection = new CountSelection<>(countProjection, primaryFromAlias, primaryAliasCountable, true, this);
+	}
+
+	private static boolean isGroupedQuery(ParserRuleContext query) {
+
+		return (query instanceof HqlParser.SelectQueryContext select && select.groupByClause() != null
+				|| query instanceof HqlParser.FromQueryContext from && from.groupByClause() != null)
+				&& query.getParent() instanceof HqlParser.OrderedQueryContext ordered
+				&& ordered.getParent() instanceof HqlParser.QueryExpressionContext expression
+				&& expression.setOperator().isEmpty() && expression.getParent() instanceof HqlParser.SelectStatementContext;
 	}
 
 	@Override
@@ -89,7 +99,7 @@ class HqlCountQueryTransformer extends HqlQueryRenderer
 		QueryRendererBuilder builder = QueryRenderer.builder();
 
 		if (!isSubquery(ctx) && ctx.selectClause() == null) {
-			builder.appendExpression(countSelection.render());
+			builder.appendExpression(countSelection.render(isGroupedQuery(ctx)));
 		}
 
 		if (ctx.fromClause() != null) {
@@ -145,7 +155,7 @@ class HqlCountQueryTransformer extends HqlQueryRenderer
 		}
 
 		return countSelection.render(QueryTokens.expression(ctx.SELECT()), QueryTokens.expressionOrNull(ctx.DISTINCT()),
-				ctx.selectionList().selection());
+				ctx.selectionList().selection(), isGroupedQuery(ctx.getParent()));
 	}
 
 	@Override
