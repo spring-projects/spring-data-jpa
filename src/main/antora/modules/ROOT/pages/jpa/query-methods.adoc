@@ -247,6 +247,9 @@ interface UserRepository extends JpaRepository<User, Long> {
 <2> Multiple `Map` results backed by ``Tuple``s.
 ====
 
+JPQL queries returning a `Map` use the selection aliases as keys.
+Unaliased attribute paths use their property path relative to the query root (`u.manager.firstname` as `manager.firstname`), other unaliased expressions such as function calls are not included.
+
 NOTE: String-based Tuple Queries are only supported by Hibernate.
 Eclipselink supports only Criteria-based Tuple Queries.
 

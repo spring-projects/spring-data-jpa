@@ -3668,6 +3668,18 @@ class UserRepositoryTests {
 		});
 	}
 
+	@Test // GH-4450
+	void selectsInterfaceProjectionWithoutAliases() {
+
+		flushTestUsers();
+
+		NameOnly result = repository.projectByJpqlWithoutAliases(firstUser.getId());
+
+		assertThat(result).isNotNull();
+		assertThat(result.getFirstname()).isEqualTo("Oliver");
+		assertThat(result.getLastname()).isEqualTo("Gierke");
+	}
+
 	@Test // DATAJPA-1301
 	void returnsNullValueInMap() {
 
@@ -3686,8 +3698,10 @@ class UserRepositoryTests {
 		softly.assertThat(map.get("firstname")).isEqualTo("Oliver");
 		softly.assertThat(map.get("lastname")).isNull();
 
+		softly.assertThat(map.containsKey("non-existent")).isFalse();
 		softly.assertThat(map.get("non-existent")).isNull();
 
+		softly.assertThat(map.containsKey(new Object())).isFalse();
 		softly.assertThat(map.get(new Object())).isNull();
 
 		softly.assertAll();

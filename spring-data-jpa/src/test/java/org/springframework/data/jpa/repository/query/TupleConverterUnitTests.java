@@ -51,7 +51,6 @@ import org.springframework.data.repository.query.ReturnedType;
  * @author Jens Schauder
  * @author Christoph Strobl
  * @author Mark Paluch
- * @author JungKyun Ryu
  * @soundtrack James Bay - Let it go (Chaos and the Calm)
  */
 @ExtendWith(MockitoExtension.class)
@@ -113,14 +112,6 @@ class TupleConverterUnitTests {
 		softly.assertThat(map.get("oNe")).isEqualTo("one");
 
 		softly.assertAll();
-	}
-
-	@Test // #GH-4450
-	void tupleBackedMapReturnsFalseForNonStringKey() {
-
-		Map<?, ?> map = (Map<?, ?>) new TupleConverter(type).convert(new MockTuple());
-
-		assertThat(map.containsKey(1)).isFalse();
 	}
 
 	@Test // GH-3076
@@ -305,7 +296,7 @@ class TupleConverterUnitTests {
 
 		@Override
 		public <X> X get(int i, Class<X> type) {
-			return (X) String.valueOf(i);
+			return (X) toArray()[i];
 		}
 
 		@Override

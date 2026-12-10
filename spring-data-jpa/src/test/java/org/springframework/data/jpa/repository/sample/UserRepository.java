@@ -623,6 +623,10 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
 	@Query("select u.firstname as firstname, u.lastname as lastname from User u where u.id = ?1")
 	NameOnly projectByJpql(Integer id);
 
+	// GH-4450
+	@Query("select u.firstname, u.lastname from User u where u.id = ?1")
+	NameOnly projectByJpqlWithoutAliases(Integer id);
+
 	// DATAJPA-980
 	@Query(value = "SELECT firstname, lastname FROM SD_User WHERE id = ?1", nativeQuery = true)
 	NameOnly findByNativeQuery(Integer id);
