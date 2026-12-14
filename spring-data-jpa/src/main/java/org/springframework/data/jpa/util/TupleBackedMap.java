@@ -17,35 +17,43 @@ package org.springframework.data.jpa.util;
 
 import jakarta.persistence.Tuple;
 import jakarta.persistence.TupleElement;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.metamodel.Attribute;
+import jakarta.persistence.metamodel.Bindable;
 
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
-import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
-
+import org.springframework.data.util.Lazy;
 import org.springframework.jdbc.support.JdbcUtils;
 
 /**
- * A {@link Map} implementation which delegates all calls to a {@link Tuple}. Depending on the provided {@link Tuple}
- * implementation it might return the same value for various keys of which only one will appear in the key/entry set.
+ * Read-only {@link Map} view of a {@link Tuple}. Tuple elements are exposed by their alias. Unaliased attribute paths
+ * are exposed by their dotted property path relative to the query root (e.g. {@code u.manager.firstname} as
+ * {@code manager.firstname}) unless the name is already taken. Other unaliased elements, such as function calls or root
+ * entities, are not exposed.
  *
  * @author Jens Schauder
+ * @author JungKyun Ryu
+ * @author Christoph Strobl
  * @since 4.0
  */
 public class TupleBackedMap implements Map<String, Object> {
 
 	private static final String UNMODIFIABLE_MESSAGE = "A TupleBackedMap cannot be modified";
 
-	private final Tuple tuple;
+	private final Lazy<TupleColumns> columns;
 
 	public TupleBackedMap(Tuple tuple) {
-		this.tuple = tuple;
+		this.columns = Lazy.of(() -> new TupleColumns(tuple));
 	}
 
 	/**
@@ -61,56 +69,47 @@ public class TupleBackedMap implements Map<String, Object> {
 
 	@Override
 	public int size() {
-		return tuple.getElements().size();
+		return keySet().size();
 	}
 
 	@Override
 	public boolean isEmpty() {
-		return tuple.getElements().isEmpty();
+		return keySet().isEmpty();
 	}
 
 	/**
-	 * If the key is not a {@code String} or not a key of the backing {@link Tuple} this returns {@code false}. Otherwise
-	 * this returns {@code true} even when the value from the backing {@code Tuple} is {@code null}.
+	 * Returns {@literal false} if the key is not a {@code String} or cannot be resolved against the backing
+	 * {@link Tuple}. Keys resolving to a {@literal null} value are contained.
 	 *
-	 * @param key the key for which to get the value from the map.
-	 * @return whether the key is an element of the backing tuple.
+	 * @param key the key to look up.
+	 * @return {@literal true} if the key resolves against the backing {@link Tuple}.
 	 */
 	@Override
 	public boolean containsKey(Object key) {
-
-		try {
-			tuple.get((String) key);
-			return true;
-		} catch (IllegalArgumentException e) {
-			return false;
-		}
+		return key instanceof String name && columns.get().hasValueFor(name);
 	}
 
 	@Override
 	public boolean containsValue(Object value) {
-		return Arrays.asList(tuple.toArray()).contains(value);
+		return resolvedValuesMap().containsValue(value);
 	}
 
 	/**
-	 * If the key is not a {@code String} or not a key of the backing {@link Tuple} this returns {@code null}. Otherwise
-	 * the value from the backing {@code Tuple} is returned, which also might be {@code null}.
+	 * Returns {@literal null} if the key is not a {@code String} or cannot be resolved against the backing
+	 * {@link Tuple}.
 	 *
-	 * @param key the key for which to get the value from the map.
-	 * @return the value of the backing {@link Tuple} for that key or {@code null}.
+	 * @param key the key to look up.
+	 * @return the value of the backing {@link Tuple}, can be {@literal null}.
 	 */
 	@Override
 	public @Nullable Object get(Object key) {
 
-		if (!(key instanceof String)) {
+		if (!(key instanceof String name)) {
 			return null;
 		}
 
-		try {
-			return tuple.get((String) key);
-		} catch (IllegalArgumentException e) {
-			return null;
-		}
+		Object value = getColumns().lookup(name);
+		return value != TupleColumns.MISSING ? value : null;
 	}
 
 	@Override
@@ -135,23 +134,218 @@ public class TupleBackedMap implements Map<String, Object> {
 
 	@Override
 	public Set<String> keySet() {
-
-		return tuple.getElements().stream() //
-				.map(TupleElement::getAlias) //
-				.collect(Collectors.toSet());
+		return Collections.unmodifiableSet(getColumns().keys());
 	}
 
 	@Override
 	public Collection<Object> values() {
-		return Arrays.asList(tuple.toArray());
+		return resolvedValuesMap().values();
 	}
 
 	@Override
 	public Set<Entry<String, Object>> entrySet() {
+		return resolvedValuesMap().entrySet();
+	}
 
-		return tuple.getElements().stream() //
-				.map(e -> new HashMap.SimpleEntry<String, Object>(e.getAlias(), tuple.get(e))) //
-				.collect(Collectors.toSet());
+	private Map<String, @Nullable Object> resolvedValuesMap() {
+		return getColumns().getResolvedValuesMap();
+	}
+
+	private TupleColumns getColumns() {
+		return columns.get();
+	}
+
+	/**
+	 * Resolves keys against the backing {@link Tuple}. Inferred property paths are computed on the first provider miss or
+	 * when keys are requested. Values are resolved once when enumerated.
+	 */
+	private static final class TupleColumns {
+
+		static final Object MISSING = new Object();
+
+		private final Tuple source;
+		private final List<TupleElement<?>> elements;
+		private final boolean positional;
+		private @Nullable MapKeys exposedKeys;
+		private @Nullable Map<String, @Nullable Object> resolvedColumnValues;
+
+		TupleColumns(Tuple tuple) {
+
+			this.source = tuple;
+			this.elements = tuple.getElements();
+			this.positional = elements.size() == tuple.toArray().length;
+		}
+
+		/**
+		 * Resolves {@code name} by exact alias, provider lookup and inferred property path, in that order.
+		 *
+		 * @return the value, or {@link #MISSING} if the name cannot be resolved.
+		 */
+		@Nullable
+		Object lookup(String name) {
+
+			if (resolvedColumnValues != null) {
+
+				Object value = resolvedColumnValues.getOrDefault(name, MISSING);
+				return value != MISSING ? value : lookupByProvider(name);
+			}
+
+			int index = getIndexForAlias(name);
+			if (index != -1) {
+				return source.get(index);
+			}
+
+			try {
+				return source.get(name);
+			} catch (IllegalArgumentException e) {
+
+				int pathIndex = exposedKeys().indexOf(name);
+				return pathIndex != -1 ? source.get(pathIndex) : MISSING;
+			}
+		}
+
+		private @Nullable Object lookupByProvider(String name) {
+
+			try {
+				return source.get(name);
+			} catch (IllegalArgumentException e) {
+				return MISSING;
+			}
+		}
+
+		boolean hasValueFor(String name) {
+			return lookup(name) != TupleColumns.MISSING;
+		}
+
+		/**
+		 * @return exposed keys in order, explicit aliases first, without reading values.
+		 */
+		Set<String> keys() {
+			return exposedKeys().getKeys();
+		}
+
+		/**
+		 * @return exposed keys in order and their values.
+		 */
+		Map<String, @Nullable Object> getResolvedValuesMap() {
+
+			if (resolvedColumnValues == null) {
+				resolvedColumnValues = resolveColumnValues();
+			}
+
+			return resolvedColumnValues;
+		}
+
+		private Map<String, @Nullable Object> resolveColumnValues() {
+
+			Set<String> keys = keys();
+			Map<String, @Nullable Object> values = new LinkedHashMap<>(keys.size());
+			keys.forEach(key -> values.put(key, lookup(key)));
+			return Collections.unmodifiableMap(values);
+		}
+
+		private int getIndexForAlias(String name) {
+
+			if (positional) {
+				for (int i = 0; i < elements.size(); i++) {
+					if (name.equals(elements.get(i).getAlias())) {
+						return i;
+					}
+				}
+			}
+
+			return -1;
+		}
+
+		private MapKeys exposedKeys() {
+
+			if (exposedKeys == null) {
+				exposedKeys = createExposedKeys();
+			}
+
+			return exposedKeys;
+		}
+
+		private MapKeys createExposedKeys() {
+
+			Set<String> aliases = new LinkedHashSet<>(elements.size());
+			for (TupleElement<?> element : elements) {
+				if (element.getAlias() != null) {
+					aliases.add(element.getAlias());
+				}
+			}
+
+			if (!positional) {
+				return new MapKeys(aliases, Map.of());
+			}
+
+			Map<String, Integer> pathIndexMap = new LinkedHashMap<>();
+			for (int i = 0; i < elements.size(); i++) {
+				if (elements.get(i).getAlias() == null && elements.get(i) instanceof Path<?> path) {
+					String dotPath = toDotPath(path);
+					if (dotPath != null && !aliases.contains(dotPath)) {
+						pathIndexMap.putIfAbsent(dotPath, i);
+					}
+				}
+			}
+
+			return new MapKeys(aliases, pathIndexMap);
+		}
+
+		private static @Nullable String toDotPath(Path<?> path) {
+
+			String dotPath = null;
+			Path<?> current = path;
+
+			while (!(current instanceof Root<?>)) {
+
+				if (current == null || !(model(current) instanceof Attribute<?, ?> attribute)) {
+					return null;
+				}
+
+				dotPath = dotPath == null ? attribute.getName() : attribute.getName() + "." + dotPath;
+				current = current.getParentPath();
+			}
+
+			return dotPath;
+		}
+
+		private static @Nullable Bindable<?> model(Path<?> path) {
+
+			try {
+				return path.getModel();
+			} catch (RuntimeException e) {
+				return null;
+			}
+		}
+
+		private static final class MapKeys {
+
+			private final Set<String> keys;
+			private final Map<String, Integer> pathIndexMap;
+
+			MapKeys(Set<String> aliases, Map<String, Integer> pathIndexMap) {
+
+				this.pathIndexMap = pathIndexMap;
+
+				this.keys = new LinkedHashSet<>(aliases);
+				this.keys.addAll(pathIndexMap.keySet());
+			}
+
+			/**
+			 * @return exposed keys in order, explicit aliases first.
+			 */
+			Set<String> getKeys() {
+				return keys;
+			}
+
+			/**
+			 * @return the tuple position of the inferred property path, or {@literal -1} if {@code name} is not one.
+			 */
+			int indexOf(String name) {
+				return pathIndexMap.getOrDefault(name, -1);
+			}
+		}
 	}
 
 	static class FallbackTupleWrapper implements Tuple {

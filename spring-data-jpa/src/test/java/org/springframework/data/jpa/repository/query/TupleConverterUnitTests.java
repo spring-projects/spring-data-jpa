@@ -296,7 +296,7 @@ class TupleConverterUnitTests {
 
 		@Override
 		public <X> X get(int i, Class<X> type) {
-			return (X) String.valueOf(i);
+			return (X) toArray()[i];
 		}
 
 		@Override

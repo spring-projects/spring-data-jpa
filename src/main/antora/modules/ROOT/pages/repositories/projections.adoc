@@ -17,6 +17,9 @@ You can use Projections with JPA in several ways.
 Depending on the technique and query type, you need to apply specific considerations.
 
 Spring Data JPA uses generally `Tuple` queries to construct interface proxies for <<projections.interfaces,Interface-based Projections>>.
+Selected elements are mapped by their alias.
+Unaliased attribute paths are mapped by their property path relative to the query root, so `SELECT u.firstname, u.lastname FROM User u` can back a projection exposing `getFirstname()` and `getLastname()`.
+Use aliases for other expressions such as function calls.
 
 === Derived queries
 
