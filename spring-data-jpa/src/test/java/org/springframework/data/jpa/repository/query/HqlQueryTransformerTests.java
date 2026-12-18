@@ -36,6 +36,7 @@ import org.springframework.util.StringUtils;
  * @author Greg Turnquist
  * @author Christoph Strobl
  * @author Mark Paluch
+ * @author Sunmok You
  */
 class HqlQueryTransformerTests extends AbstractQueryTransformerTests {
 
@@ -438,6 +439,24 @@ class HqlQueryTransformerTests extends AbstractQueryTransformerTests {
 				.contains("select count(*) from some_function(:date, :integerValue) x");
 		assertThat(createCountQueryFor("select id, value from some_function(:date, :integerValue)"))
 				.contains("select count(*) from some_function(:date, :integerValue)");
+	}
+
+	@Test // GH-4455
+	void countQueryRetainsOrderByLimitOffsetAndFetchOfSubqueries() {
+
+		assertThat(createCountQueryFor(
+				"select u from User u where u.id in (select u2.id from User u2 order by u2.age desc limit 3) order by u.id"))
+				.isEqualTo(
+						"select count(u) from User u where u.id in (select u2.id from User u2 order by u2.age desc limit 3)");
+		assertThat(createCountQueryFor(
+				"select u from User u where u.id in (select u2.id from User u2 order by u2.id offset 1 rows fetch first 3 rows only)"))
+				.isEqualTo(
+						"select count(u) from User u where u.id in (select u2.id from User u2 order by u2.id offset 1 rows fetch first 3 rows only)");
+		assertThat(createCountQueryFor("""
+				WITH recent AS (select u.id as id from User u order by u.id desc limit 5)
+				select r from recent r
+				""")).isEqualToIgnoringWhitespace(
+				"WITH recent AS (select u.id as id from User u order by u.id desc limit 5) select count(*) from recent r");
 	}
 
 	@Test // GH-2508
