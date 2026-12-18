@@ -15,6 +15,7 @@
  */
 package org.springframework.data.jpa.repository.query;
 
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.data.jpa.support.EntityManagerTestUtils.*;
 
@@ -30,6 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.sample.Role;
 import org.springframework.data.jpa.domain.sample.User;
@@ -47,6 +50,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
  *
  * @author Oliver Gierke
  * @author Greg Turnquist
+ * @author Sunmok You
  * @soundtrack Henrik Freischlader Trio - Nobody Else To Blame (Openness)
  */
 @ExtendWith(SpringExtension.class)
@@ -79,6 +83,15 @@ class AbstractStringBasedJpaQueryIntegrationTests {
 		verify(mock, times(0)).createQuery(anyString(), eq(Tuple.class));
 	}
 
+	@Test // GH-4455
+	void validatesDerivedCountQueryForSubqueryWithLimit() throws Exception {
+
+		JpaQueryMethod method = getMethod("findWithLimitedSubquery", Pageable.class);
+
+		assertThatNoException()
+				.isThrownBy(() -> new SimpleJpaQuery(method, em, method.getRequiredDeclaredQuery(), null, CONFIG));
+	}
+
 	private JpaQueryMethod getMethod(String name, Class<?>... parameterTypes) throws Exception {
 
 		Method method = SampleRepository.class.getMethod(name, parameterTypes);
@@ -92,5 +105,8 @@ class AbstractStringBasedJpaQueryIntegrationTests {
 
 		@Query("select u.roles from User u where u.emailAddress = ?1")
 		Set<Role> findRolesByEmailAddress(String emailAddress);
+
+		@Query("select u from User u where u.id in (select v.id from User v order by v.age desc limit 3)")
+		Page<User> findWithLimitedSubquery(Pageable pageable);
 	}
 }

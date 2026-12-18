@@ -34,6 +34,7 @@ import org.springframework.data.jpa.repository.query.QueryRenderer.QueryRenderer
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author Oscar Fanchin
+ * @author Sunmok You
  * @since 3.1
  */
 class HqlCountQueryTransformer extends HqlQueryRenderer
@@ -52,7 +53,12 @@ class HqlCountQueryTransformer extends HqlQueryRenderer
 	}
 
 	@Override
-	public QueryRendererBuilder visitOrderedQuery(HqlParser.OrderedQueryContext ctx) {
+	public QueryTokenStream visitOrderedQuery(HqlParser.OrderedQueryContext ctx) {
+
+		if (isSubquery(ctx)) {
+			// ordering is required for LIMIT, OFFSET and FETCH in subqueries and CTEs and determines their result
+			return super.visitOrderedQuery(ctx);
+		}
 
 		QueryRendererBuilder builder = QueryRenderer.builder();
 
