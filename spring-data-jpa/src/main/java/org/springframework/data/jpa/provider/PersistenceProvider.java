@@ -68,6 +68,7 @@ import org.springframework.util.StringUtils;
  * @author Yuriy Tsarkov
  * @author Ariel Morelli Andres
  * @author Oscar Fanchin
+ * @author Aleksandr Ostapenko
  */
 public enum PersistenceProvider implements QueryExtractor, ProxyIdAccessor, QueryComment {
 
@@ -337,19 +338,28 @@ public enum PersistenceProvider implements QueryExtractor, ProxyIdAccessor, Quer
 
 		while (Proxy.isProxyClass(unwrapped.getClass()) || AopUtils.isAopProxy(unwrapped)) {
 
+			EntityManagerFactory next;
+
 			if (Proxy.isProxyClass(unwrapped.getClass())) {
 
 				Class<EntityManagerFactory> unwrapTo = Proxy.getInvocationHandler(unwrapped).getClass().getName()
 						.contains("org.springframework.orm.jpa.") ? null : EntityManagerFactory.class;
-				unwrapped = unwrapped.unwrap(unwrapTo);
-			} else if (AopUtils.isAopProxy(unwrapped)) {
-				unwrapped = (EntityManagerFactory) AopProxyUtils.getSingletonTarget(unwrapped);
+				next = unwrapped.unwrap(unwrapTo);
+			} else {
+				next = (EntityManagerFactory) AopProxyUtils.getSingletonTarget(unwrapped);
 			}
 
-			if (unwrapped == null) {
+			if (next == null) {
 				throw new IllegalStateException(
 						"Unwrapping EntityManagerFactory from '%s' failed resulting in null".formatted(emf));
 			}
+
+			// proxies may return themselves from unwrap(…) as permitted by the JPA spec
+			if (next == unwrapped) {
+				break;
+			}
+
+			unwrapped = next;
 		}
 
 		Class<?> entityManagerType = unwrapped.getClass();
