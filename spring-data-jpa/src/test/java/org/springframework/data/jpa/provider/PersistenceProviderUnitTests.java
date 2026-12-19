@@ -25,9 +25,12 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceException;
 
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 
+import org.hibernate.SessionFactory;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,6 +51,7 @@ import org.springframework.util.ClassUtils;
  * @author Oliver Gierke
  * @author Jens Schauder
  * @author Mark Paluch
+ * @author Aleksandr Ostapenko
  */
 class PersistenceProviderUnitTests {
 
@@ -130,6 +134,51 @@ class PersistenceProviderUnitTests {
 		assertThat(PersistenceProvider.fromEntityManagerFactory(springProxy)).isEqualTo(GENERIC_JPA);
 		assertThat(PersistenceProvider.fromEntityManagerFactory((EntityManagerFactory) externalProxy))
 				.isEqualTo(GENERIC_JPA);
+	}
+
+	@Test // GH-4456
+	void detectsProviderFromProxiedEntityManagerFactoryUnwrappingToItself() {
+
+		EntityManagerFactory emf = mock(EntityManagerFactory.class);
+		EntityManagerFactory selfUnwrappingProxy = selfUnwrappingProxy(emf, EntityManagerFactory.class);
+
+		MyEntityManagerFactoryBean factoryBean = new MyEntityManagerFactoryBean(EntityManagerFactory.class,
+				selfUnwrappingProxy);
+		EntityManagerFactory springProxy = factoryBean.createEntityManagerFactoryProxy(selfUnwrappingProxy);
+
+		Assertions.assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+
+			assertThat(PersistenceProvider.fromEntityManagerFactory(selfUnwrappingProxy)).isEqualTo(GENERIC_JPA);
+			assertThat(PersistenceProvider.fromEntityManagerFactory(springProxy)).isEqualTo(GENERIC_JPA);
+		});
+	}
+
+	@Test // GH-4456
+	void detectsHibernateFromProxiedSessionFactoryUnwrappingToItself() {
+
+		EntityManagerFactory selfUnwrappingProxy = selfUnwrappingProxy(mock(SessionFactory.class), SessionFactory.class);
+
+		Assertions.assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThat(
+				PersistenceProvider.fromEntityManagerFactory(selfUnwrappingProxy)).isEqualTo(HIBERNATE));
+	}
+
+	/**
+	 * Creates a JDK proxy that answers {@code unwrap(type)} with itself if it is an instance of {@code type}, as allowed
+	 * by {@link EntityManagerFactory#unwrap(Class)}, and delegates all other calls to {@code target}.
+	 */
+	private static EntityManagerFactory selfUnwrappingProxy(EntityManagerFactory target,
+			Class<? extends EntityManagerFactory> type) {
+
+		return (EntityManagerFactory) Proxy.newProxyInstance(PersistenceProviderUnitTests.class.getClassLoader(),
+				new Class<?>[] { type }, (proxy, method, args) -> {
+
+					if (method.getName().equals("unwrap") && args != null && args[0] instanceof Class<?> unwrapTo
+							&& unwrapTo.isInstance(proxy)) {
+						return proxy;
+					}
+
+					return method.invoke(target, args);
+				});
 	}
 
 	private EntityManager mockProviderSpecificEntityManagerInterface(String interfaceName) throws ClassNotFoundException {
