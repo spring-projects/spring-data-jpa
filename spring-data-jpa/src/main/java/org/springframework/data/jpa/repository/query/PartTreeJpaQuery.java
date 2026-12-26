@@ -21,7 +21,11 @@ import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaQuery;
 
+import java.time.temporal.TemporalAccessor;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -49,6 +53,7 @@ import org.springframework.data.repository.query.parser.PartTree;
 import org.springframework.data.util.Lazy;
 import org.springframework.data.util.Streamable;
 import org.springframework.util.Assert;
+import org.springframework.util.ClassUtils;
 
 /**
  * A {@link AbstractJpaQuery} implementation based on a {@link PartTree}.
@@ -60,6 +65,7 @@ import org.springframework.util.Assert;
  * @author Mark Paluch
  * @author Сергей Цыпанов
  * @author Oscar Fanchin
+ * @author Daksh Khungla
  */
 public class PartTreeJpaQuery extends AbstractJpaQuery {
 
@@ -150,7 +156,7 @@ public class PartTreeJpaQuery extends AbstractJpaQuery {
 		return super.getExecution(accessor);
 	}
 
-	private static void validate(PartTree tree, JpaParameters parameters) {
+	static void validate(PartTree tree, JpaParameters parameters) {
 
 		int argCount = 0;
 
@@ -192,6 +198,8 @@ public class PartTreeJpaQuery extends AbstractJpaQuery {
 				throw new IllegalStateException(wrongParameterTypeMessage(property, type, "scalar", parameter));
 			}
 		}
+
+		throwExceptionOnTypeMismatch(part, parameter);
 	}
 
 	private static String wrongParameterTypeMessage(String property, Type operatorType,
@@ -199,6 +207,95 @@ public class PartTreeJpaQuery extends AbstractJpaQuery {
 
 		return String.format("Operator '%s' on '%s' requires a %s argument, found '%s'", operatorType.name(), property,
 				expectedArgumentType, parameter.getType());
+	}
+
+	/**
+	 * Fails when the parameter cannot be bound to the type of the property the operator compares it with.
+	 * <p>
+	 * Only types the store reads and writes directly are compared. A property of any other type may be
+	 * bridged by an attribute converter or by the store itself, so a parameter is never rejected against it:
+	 * rejecting a query that works today would break a repository on upgrade.
+	 * @param part the part of the method name being validated, must not be {@literal null}.
+	 * @param parameter the parameter bound to that part, must not be {@literal null}.
+	 */
+	private static void throwExceptionOnTypeMismatch(Part part, JpaParameter parameter) {
+
+		Type operator = part.getType();
+
+		if (!comparesAgainstValue(operator)) {
+			return;
+		}
+
+		Class<?> propertyType = part.getProperty().getLeafType();
+		Class<?> parameterType = parameter.getType();
+
+		if (!isSimpleType(propertyType) || !isSimpleType(parameterType) || isBindable(propertyType, parameterType)) {
+			return;
+		}
+
+		throw new IllegalStateException(String.format(
+				"Operator '%s' on '%s' requires an argument of type '%s', found '%s'", operator.name(),
+				part.getProperty().toDotPath(), propertyType.getSimpleName(), parameterType.getSimpleName()));
+	}
+
+	/**
+	 * Operators that compare the property against a value. {@code LIKE} and the string matching operators
+	 * always take a {@link String} and {@code IN} takes a collection, whatever the property type is, so
+	 * they carry nothing to check here.
+	 */
+	private static boolean comparesAgainstValue(Type operator) {
+
+		return switch (operator) {
+			case SIMPLE_PROPERTY, NEGATING_SIMPLE_PROPERTY, LESS_THAN, LESS_THAN_EQUAL, GREATER_THAN,
+					GREATER_THAN_EQUAL, BEFORE, AFTER, BETWEEN -> true;
+			default -> false;
+		};
+	}
+
+	/**
+	 * Types the store reads and writes directly. Anything else is left to a converter.
+	 */
+	private static boolean isSimpleType(Class<?> type) {
+
+		Class<?> resolved = ClassUtils.resolvePrimitiveIfNecessary(type);
+
+		return isString(resolved) || Number.class.isAssignableFrom(resolved) || resolved == Boolean.class
+				|| resolved == Character.class || resolved.isEnum() || resolved == UUID.class || isTemporal(resolved);
+	}
+
+	private static boolean isBindable(Class<?> propertyType, Class<?> parameterType) {
+
+		Class<?> property = ClassUtils.resolvePrimitiveIfNecessary(propertyType);
+		Class<?> parameter = ClassUtils.resolvePrimitiveIfNecessary(parameterType);
+
+		if (property.isAssignableFrom(parameter) || parameter.isAssignableFrom(property)) {
+			return true;
+		}
+
+		if (Number.class.isAssignableFrom(property) && Number.class.isAssignableFrom(parameter)) {
+			return true;
+		}
+
+		if (isTemporal(property) && isTemporal(parameter)) {
+			return true;
+		}
+
+		if (isString(property)) {
+			return parameter.isEnum() || parameter == Boolean.class || parameter == Character.class
+					|| parameter == UUID.class;
+		}
+
+		return isString(parameter) && (property.isEnum() || property == Boolean.class || property == Character.class
+				|| property == UUID.class || Number.class.isAssignableFrom(property) || isTemporal(property));
+	}
+
+	private static boolean isString(Class<?> type) {
+		return CharSequence.class.isAssignableFrom(type);
+	}
+
+	private static boolean isTemporal(Class<?> type) {
+		return TemporalAccessor.class.isAssignableFrom(type) || Date.class.isAssignableFrom(type)
+				|| Calendar.class.isAssignableFrom(type);
 	}
 
 	private static boolean parameterIsCollectionLike(JpaParameter parameter) {
