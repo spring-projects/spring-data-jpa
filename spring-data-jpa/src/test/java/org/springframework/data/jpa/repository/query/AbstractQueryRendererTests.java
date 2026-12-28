@@ -35,6 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * @author Mark Paluch
  * @author Jewoo Shin
  * @author Wantaek Choi
+ * @author Dongyeon Min
  */
 abstract class AbstractQueryRendererTests {
 
@@ -366,6 +367,19 @@ abstract class AbstractQueryRendererTests {
 						j.status = com.ca.apm.acc.configserver.core.domain.jobs.AgentUpdateTaskStatus.QUEUED)
 					ORDER BY j.id
 					""");
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = { "first", "last", "nulls", "group", "join", "when", "where", "having", "union",
+				"intersect", "except", "leading", "regexp" })
+		void keywordAsStateField(String keyword) {
+
+			assertQuery("select e.%s from Employee e".formatted(keyword));
+			assertQuery("select e from Employee e where e.%s = :value".formatted(keyword));
+			assertQuery("select e from Employee e where e.name.%s = :value".formatted(keyword));
+			assertQuery("select g from Employee e join e.%s g".formatted(keyword));
+			assertQuery("select e from Employee e where e.%s.name = :value".formatted(keyword));
+			assertQuery("select e from Employee e order by e.%s".formatted(keyword));
 		}
 
 		@Test // GH-3092

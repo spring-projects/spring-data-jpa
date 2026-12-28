@@ -26,6 +26,7 @@ grammar Jpql;
  * @author Christoph Strobl
  * @author Jewoo Shin
  * @author Wantaek Choi
+ * @author Dongyeon Min
  * @since 3.1
  */
 }
@@ -847,19 +848,27 @@ reserved_word
        |EMPTY
        |ENTRY
        |ESCAPE
+       |EXCEPT
        |EXISTS
        |EXP
        |EXTRACT
        |FALSE
        |FETCH
+       |FIRST
        |FLOOR
        |FUNCTION
+       |GROUP
+       |HAVING
        |ID
        |IN
        |INDEX
        |INNER
+       |INTERSECT
        |IS
+       |JOIN
        |KEY
+       |LAST
+       |LEADING
        |LEFT
        |LENGTH
        |LIKE
@@ -875,6 +884,7 @@ reserved_word
        |NOT
        |NULL
        |NULLIF
+       |NULLS
        |OBJECT
        |OF
        |ON
@@ -882,6 +892,7 @@ reserved_word
        |ORDER
        |OUTER
        |POWER
+       |REGEXP
        |REPLACE
        |RIGHT
        |ROUND
@@ -900,10 +911,13 @@ reserved_word
        |TRIM
        |TRUE
        |TYPE
+       |UNION
        |UPDATE
        |UPPER
        |VALUE
-       |VERSION)
+       |VERSION
+       |WHEN
+       |WHERE)
        ;
 /*
     Lexer rules
